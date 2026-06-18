@@ -1,0 +1,91 @@
+spring:
+  application:
+    name: assistant-app
+
+  datasource:
+    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:vectordb}
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:postgres}
+
+  ai:
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        # Non-thinking variant — default `qwen3:4b` zaczął wskazywać na
+        # "Thinking 2507", który generuje setki tokenów <think> przed właściwą
+        # odpowiedzią → 5–10 min/turę na CPU. Instruct odpowiada od razu.
+        model: qwen3:4b-instruct
+        options:
+          # Greedy decoding (0.0) — kluczowe dla tool selection na małym modelu.
+          # Każda losowość >0 sprawiała, że qwen3:4b-instruct potrafił "zgadnąć"
+          # getCountryByCapital dla pytań o pogodę, bo tokenowo "city" dominował.
+          temperature: 0.0
+          top-p: 1.0
+          # Twardy cap na długość odpowiedzi — chroni przed model loopem
+          # i ogranicza decode time (~3 t/s na CPU → 512 tokenów = ~2.5 min worst case).
+          num-predict: 512
+          # Trzymaj model w pamięci 30 min od ostatniego użycia. Domyślne 5 min
+          # powoduje, że po krótkiej przerwie kolejna tura płaci 27 s za reload.
+          keep-alive: 30m
+      embedding:
+        model: nomic-embed-text
+
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 768
+
+    mcp:
+      client:
+        enabled: true
+        type: SYNC
+        # Per-request RPC timeout (tool calls go over this transport too — bump if
+        # restcountries.com or open-meteo get sluggish).
+        request-timeout: 60s
+        # Handshake timeout. Default is 20s and was tripping on cold compose starts:
+        # supergateway behind mcp-weather can take >20s to npm-install the bridge
+        # and spin up the upstream stdio Node process before answering the
+        # initialize RPC. The Dockerfile now pre-warms supergateway and exposes
+        # /healthz, but we keep extra headroom here so first-boot is not flaky.
+        initialization-timeout: 60s
+        sse:
+          connections:
+            countries:
+              url: ${MCP_COUNTRIES_URL:http://localhost:8081}
+            weather:
+              url: ${MCP_WEATHER_URL:http://localhost:8000}
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  rag:
+    knowledge-path: classpath:knowledge/cdq-fraud-guard.md
+    chunk-size: 800
+    # topK=2 zamiast 4 — przy chunk-size 800 redukuje prompt context o ~1600
+    # tokenów, co przy CPU prefill ~18 t/s oszczędza ~90 s na turę. Dla małego
+    # korpusu CDQ (2 chunki w bazie) i tak top-2 pokrywa wszystko sensownie.
+    top-k: 2
+
+logging:
+  level:
+    org.springframework.ai: INFO
+    # Każdy round-trip HTTP do Ollamy (/api/chat) — kluczowe przy tool callingu
+    # na CPU, bo qwen3:4b potrafi spędzić 30–120 s na pojedynczej iteracji
+    # i bez tego loga nie widać czy proces żyje, czy wisi.
+    org.springframework.ai.ollama: DEBUG
+    # MCP handshake + lifecycle logs (which connection initializes, when SSE
+    # transport opens/closes, retries). Critical for diagnosing "Already
+    # connected to a transport" / TimeoutException at boot.
+    io.modelcontextprotocol: INFO
+    org.springframework.ai.mcp: DEBUG
+    assistant: DEBUG
+

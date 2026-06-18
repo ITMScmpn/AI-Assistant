@@ -1,0 +1,54 @@
+# Speed up `docker build` — keep context lean.
+# Without this, `docker build .` would copy build outputs (~hundreds of MB)
+# into the build context, slowing down every Dockerfile rebuild.
+
+# Build outputs
+**/build/
+**/target/
+**/out/
+**/.gradle/
+
+# Gradle wrapper distribution cache (still need scripts + wrapper jar)
+gradle-app.setting
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Git
+.git/
+.github/
+
+# Docs that don't belong in any image
+docs/
+docs/README.md
+TASK_DESCRIPTION
+
+# External (cloned repo built independently in compose)
+external/
+services/mcp-weather/external/
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Secrets — defensive: nothing of the sort is in this repo today, but on
+# Windows→Linux builds every file is shipped to the daemon with 0755 perms,
+# so we hard-block likely candidates from ever entering the build context.
+.env
+.env.*
+!*.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+.netrc
+.npmrc
+secrets/
+**/secrets/

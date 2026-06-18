@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: mcp-countries-server
+
+  mvc:
+    async:
+      # WebMvcSseServerTransportProvider serwuje /sse jako długi async response.
+      # Domyślny timeout Spring MVC = 30 s — po tym czasie Tomcat zamyka strumień,
+      # klient MCP traci sesję i każde kolejne tools/call dostaje 404 "Session not
+      # found" aż do restartu klienta. -1 wyłącza limit (sesja żyje tak długo, jak
+      # TCP). Patrz: HttpClientSseClientTransport + WebMvcSseServerTransportProvider.
+      request-timeout: -1
+
+  ai:
+    mcp:
+      server:
+        name: countries
+        version: 0.1.0
+        type: SYNC
+        # SSE endpoint exposed on /sse by default
+
+server:
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  restcountries:
+    # restcountries.com v1–v4 zostały wyłączone w 2026. v5 żyje na osobnym
+    # hoście (api.restcountries.com) pod prefixem /countries/v5, używa
+    # Bearer API key (free: 500 req/mo) oraz innego shape JSON-a niż legacy
+    # (envelope: { "data": { "objects": [...] } }, brak `success`/`errors`).
+    # Endpointy: /<field>/<value>, np. /names.common/Germany, /region/Europe.
+    # Dokumentacja: https://restcountries.com/docs
+    base-url: ${RESTCOUNTRIES_BASE_URL:https://api.restcountries.com/countries/v5}
+    timeout: 10s
+    # Inject via env. Leave blank in tests (WireMock stubs don't validate auth).
+    api-key: ${RESTCOUNTRIES_API_KEY:}
+
+logging:
+  level:
+    org.springframework.ai: INFO
+    countries: DEBUG
