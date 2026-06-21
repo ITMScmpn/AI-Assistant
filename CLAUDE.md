@@ -9,5 +9,4 @@ zanim wprowadzisz jakiekolwiek zmiany.
 
 Dodatkowy kontekst:
 - [`README.md`](README.md) — uruchamianie, architektura, testy.
-- [`docs/PLAN.md`](PLAN.md) — backlog iteracji z Definition of Done.
 

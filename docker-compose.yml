@@ -1,25 +1,13 @@
 # Docker Compose — full local stack for the AI Assistant demo.
 #
-# Services:
-#   pgvector              — Postgres 17 + pgvector extension (vector store for RAG)
-#   ollama                — Local LLM runtime (qwen3:4b + nomic-embed-text)
-#   mcp-weather           — wrapper image for semdin/mcp-weather; built from ./services/mcp-weather
-#                           (upstream NOT on Docker Hub; cloned at image build time
-#                           from a pinned commit SHA — see ./services/mcp-weather/README.md).
-#                           Bridges upstream's stdio MCP to SSE on :8000 via supergateway.
-#   mcp-countries-server  — our own MCP server wrapping restcountries.com (SSE :8081)
+# Services: pgvector (Postgres 17 + pgvector), ollama (local LLM),
+#           ollama-models (one-shot model pull sidecar), mcp-weather (stdio→SSE wrapper),
+#           mcp-countries-server (our MCP server), assistant-app (the chat app).
 #
 # Usage:
 #   docker compose up -d --build
 #
-# That single command builds local images (mcp-weather, mcp-countries-server,
-# assistant-app), starts pgvector + ollama, pulls the required Ollama models
-# via the one-shot `ollama-models` sidecar, and only then starts assistant-app.
-# First run is slow (image builds + ~3 GB model download); subsequent runs
-# reuse the `ollama-data` volume and the build cache.
-#
-# Want to iterate on the Java app from your IDE instead of rebuilding the
-# image on every change? Skip the app container and run it from the host:
+# Iterate on the Java app from your IDE? Skip the app container:
 #   docker compose up -d --build pgvector ollama ollama-models mcp-weather mcp-countries-server
 #   ./gradlew :assistant-app:bootRun
 
@@ -52,7 +40,6 @@ services:
     volumes:
       - ollama-data:/root/.ollama
     healthcheck:
-      # `ollama list` exits 0 only once the HTTP API is accepting requests.
       test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
       interval: 5s
       timeout: 5s
@@ -67,12 +54,9 @@ services:
     #           count: all
     #           capabilities: [gpu]
 
-  # One-shot sidecar that pulls the chat + embeddings models into the shared
-  # `ollama-data` volume, then exits. assistant-app waits on it via
-  # `service_completed_successfully`, so the very first `docker compose up`
-  # ends with a working stack — no manual `ollama pull` step required.
-  # Subsequent runs are nearly instant: `ollama pull` is a no-op when the
-  # model is already present in the volume.
+  # One-shot sidecar that pulls the chat + embeddings models into ollama-data and exits.
+  # assistant-app waits via `service_completed_successfully` so the first `docker compose up`
+  # ends with a working stack. Subsequent runs are nearly instant (models already cached).
   ollama-models:
     image: ollama/ollama:latest
     container_name: aia-ollama-models
@@ -85,11 +69,6 @@ services:
     command:
       - |
         set -e
-        # qwen3:4b-instruct to wariant **non-thinking** Qwen3 4B
-        # (default `qwen3:4b` od września 2025 wskazuje na "Thinking 2507", który
-        # przed każdą odpowiedzią generuje setki tokenów rozumowania w <think>...
-        # — przy CPU @ 3 t/s daje to 5–10 min/turę. Wariant instruct odpowiada od
-        # razu, ~10× szybciej w demo.)
         echo "Pulling qwen3:4b-instruct ..."   && ollama pull qwen3:4b-instruct
         echo "Pulling nomic-embed-text ..." && ollama pull nomic-embed-text
         echo "Models ready."
@@ -99,39 +78,25 @@ services:
     build:
       context: ./services/mcp-weather
       args:
-        # Pin upstream by commit SHA to keep builds reproducible. Bump
-        # procedure: see ./services/mcp-weather/README.md (run
-        # `git ls-remote https://github.com/semdin/mcp-weather HEAD` and paste
-        # the new SHA here, then `docker compose build --no-cache mcp-weather`).
-        # Override per-invocation via env: `MCP_WEATHER_REF=<sha> docker compose build`.
+        # Pin upstream by commit SHA — bump via `git ls-remote https://github.com/semdin/mcp-weather HEAD`
+        # then paste the new SHA here. Override per invocation: `MCP_WEATHER_REF=<sha> docker compose build`.
         MCP_WEATHER_REF: ${MCP_WEATHER_REF:-8bb7bd1b8fa7364e6f0ea7772be48c25f4a38038}
     container_name: aia-mcp-weather
     ports:
       - "8000:8000"
     environment:
-      # Upstream semdin/mcp-weather hits weatherapi.com and reads both env vars
-      # with NO fallback — `${WEATHER_API_URL}?key=${WEATHER_API_KEY}&q=${city}`.
-      # Missing → "Failed to parse URL from undefined?key=undefined&q=…". Get a
-      # free key at https://www.weatherapi.com/ (1M req/mo) and either export
-      # WEATHER_API_KEY in your shell or drop it in `.env`. URL has a sensible
-      # default so only the key is mandatory.
+      # Upstream reads both vars with NO fallback. Get a free key at https://www.weatherapi.com/
       WEATHER_API_URL: ${WEATHER_API_URL:-https://api.weatherapi.com/v1/current.json}
       WEATHER_API_KEY: ${WEATHER_API_KEY:-}
-    # Without `unless-stopped`, a crash of the supergateway bridge (e.g. upstream
-    # stdio MCP exiting after a malformed message) would leave the container
-    # dead and assistant-app retrying forever. With it, the bridge self-heals.
     restart: unless-stopped
     healthcheck:
-      # supergateway 3.x exposes a dedicated /healthz endpoint (see Dockerfile
-      # ENTRYPOINT). That's a short HTTP GET — unlike /sse which is a long-
-      # lived stream — so wget exits cleanly and the probe is deterministic.
-      # nc -z only verified the TCP socket was open, which fires the moment
-      # Express binds the port, well before the upstream stdio MCP is ready.
+      # supergateway 3.x /healthz — short HTTP GET, deterministic (unlike /sse which streams).
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/healthz >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 10
-      start_period: 30s
+      # 60s (not 30s): cold container start can race the MCP client's 20s init timeout.
+      start_period: 60s
 
   mcp-countries-server:
     build:
@@ -142,27 +107,15 @@ services:
       - "8081:8081"
     restart: unless-stopped
     environment:
-      # restcountries.com v1–v4 were shut down in 2026 — v5 requires a Bearer API key.
-      # Free tier: 500 req/mo. Get one at https://restcountries.com (free account)
-      # and either export RESTCOUNTRIES_API_KEY in your shell or drop it into a
-      # `.env` file next to docker-compose.yml. Blank = the server will start but
-      # every tool call will fail with HTTP 401 from restcountries.
+      # Free key at https://restcountries.com (500 req/mo). Blank → every tool call gets HTTP 401.
       RESTCOUNTRIES_API_KEY: ${RESTCOUNTRIES_API_KEY:-}
     healthcheck:
-      # Spring Boot Actuator probe — confirms the MCP-SSE server is fully wired
-      # before assistant-app tries to handshake. Without it, `service_started`
-      # fires the instant the JVM PID exists, racing the bean graph.
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 12
       start_period: 30s
-    depends_on:
-      - pgvector
 
-  # Full-stack containerized run. Started by default — `docker compose up -d --build`
-  # brings the whole stack online. Skip it explicitly when iterating on the Java
-  # app from your IDE: `docker compose up -d <other services...>` then `gradle bootRun`.
   assistant-app:
     build:
       context: .
@@ -192,9 +145,6 @@ services:
       ollama-models:
         condition: service_completed_successfully
       mcp-countries-server:
-        # Wait for the actuator /health probe to flip to UP — guarantees the
-        # MCP-SSE endpoint is actually wired before we attempt the handshake.
-        # Was `service_started` previously, which raced the Spring bean graph.
         condition: service_healthy
       mcp-weather:
         condition: service_healthy
@@ -202,4 +152,3 @@ services:
 volumes:
   pgvector-data:
   ollama-data:
-

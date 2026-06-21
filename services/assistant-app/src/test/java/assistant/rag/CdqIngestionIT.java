@@ -14,11 +14,13 @@ import org.springframework.ai.model.ollama.autoconfigure.OllamaEmbeddingAutoConf
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -31,10 +33,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Verifies idempotent CDQ ingest into a real pgvector container.
- * <p>
- * We replace the Ollama-backed {@link EmbeddingModel} with a deterministic in-memory fake
- * to keep the test fully self-contained (no Ollama required).
+ * Verifies idempotent CDQ ingest into a real pgvector container. Uses a deterministic
+ * fake {@link EmbeddingModel} so the test stays self-contained (no Ollama required).
  * <p>
  * Runs under the {@code integrationTest} Gradle task (filter {@code *IT.class}).
  */
@@ -62,10 +62,19 @@ class CdqIngestionIT {
         reg.add("spring.datasource.password", PG::getPassword);
         // MCP clients are not under test here — disable to avoid attempting SSE connections.
         reg.add("spring.ai.mcp.client.enabled", () -> "false");
+        // Disable scheduling — McpKeepAlive isn't relevant here and its WARNs
+        // on missing MCP clients would pollute the test log.
+        reg.add("app.scheduling.enabled", () -> "false");
     }
 
     @Autowired
     VectorStore vectorStore;
+
+    @Autowired
+    CdqIngestionRunner ingestionRunner;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     void ingestsCdqSnapshotAndIsRetrievable() {
@@ -82,6 +91,33 @@ class CdqIngestionIT {
                 .isNotEmpty();
         assertThat(hits.getFirst().getText().toLowerCase())
                 .contains("cdq");
+    }
+
+    @Test
+    void doesNotDuplicateChunksOnSecondRun() throws Exception {
+        // The runner already ran once as part of ApplicationRunner during context startup.
+        int before = countCdqChunks();
+        assertThat(before)
+                .as("baseline — first ingest must have produced at least one chunk")
+                .isPositive();
+
+        // Re-invoking the runner must short-circuit via alreadyIngested() and add nothing.
+        ingestionRunner.run(new DefaultApplicationArguments());
+
+        assertThat(countCdqChunks())
+                .as("idempotency probe must skip re-ingest when chunks already exist")
+                .isEqualTo(before);
+    }
+
+    private int countCdqChunks() {
+        // Direct JDBC count — bypasses embeddings/HNSW (irrelevant for cardinality)
+        // and avoids the fake-embedding ordering quirk of similaritySearch(topK=1000).
+        Integer count = jdbc.queryForObject(
+                "SELECT count(*) FROM vector_store WHERE metadata->>'source' = ?",
+                Integer.class,
+                CdqIngestionRunner.SOURCE
+        );
+        return count == null ? 0 : count;
     }
 
     /**

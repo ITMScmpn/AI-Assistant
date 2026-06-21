@@ -14,16 +14,8 @@ import java.util.List;
  * Per-request collector of MCP tool invocations.
  * <p>
  * {@link assistant.chat.ChatService} drains this on the same thread that issued
- * {@code chatClient.prompt().call()}, so the synchronous semantics hold. Switching to
- * {@code .stream()} would require pivoting to a Reactor {@code Context} — out of scope.
- * <p>
- * The {@link Recording} decorator (returned by {@link #wrap(ToolCallback)}) is the only
- * writer; clients only see {@link #drain()}.
- * <p>
- * <strong>No retry on failure</strong>: we deliberately do not attempt to recover
- * from a broken MCP transport here. See {@link McpKeepAlive} for the rationale —
- * MCP Java SDK 2.0.0 has no safe in-process recovery path and any attempt cascades
- * the breakage to healthy clients.
+ * {@code chatClient.prompt().call()} — synchronous semantics only. Switching to
+ * {@code .stream()} would require pivoting to a Reactor {@code Context}.
  */
 public final class ToolUsageRecorder {
 
@@ -43,10 +35,7 @@ public final class ToolUsageRecorder {
         return snapshot;
     }
 
-    /**
-     * Decorator over a {@link ToolCallback} that records its name in the enclosing
-     * thread-local before delegating. Internal detail of {@link ToolUsageRecorder}.
-     */
+    /** Decorator that records the tool name in the thread-local before delegating. */
     private static final class Recording implements ToolCallback {
 
         private static final Logger log = LoggerFactory.getLogger(Recording.class);
@@ -77,7 +66,6 @@ public final class ToolUsageRecorder {
             return invoke(toolInput, () -> delegate.call(toolInput, toolContext));
         }
 
-        /** Shared wrapper: records the tool name, logs entry/exit with timing. */
         private String invoke(String toolInput, java.util.function.Supplier<String> delegateCall) {
             String name = delegate.getToolDefinition().name();
             CALLS.get().add(name);

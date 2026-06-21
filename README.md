@@ -97,7 +97,6 @@ ai-assistant/
 │   ├── mcp-countries-server/      # → README modułu: narzędzia MCP, restcountries client
 │   └── mcp-weather/               # → README modułu: wrapper supergateway (stdio→SSE)
 ├── docs/
-│   ├── PLAN.md                    # backlog iteracji + DoD + ADR
 │   └── ANSWERS.md                 # zrzuty odpowiedzi asystenta
 └── .github/
     └── copilot-instructions.md    # kontrakt dla asystentów AI (jedno źródło prawdy)
@@ -171,7 +170,6 @@ Konfiguracja jest **deklaratywna** (`application.yml` +
 (sklejanie `ChatClient` z prompt + advisor + tool callbacks).
 
 Szczegóły implementacyjne i konwencje kodu — patrz
-[`docs/PLAN.md`](docs/PLAN.md) oraz
 [`.github/copilot-instructions.md`](.github/copilot-instructions.md).
 
 ---
@@ -358,7 +356,7 @@ Invoke-RestMethod -Method Post -Uri $base -Headers $h -Body '{"message":"Which l
 
 - **Snapshot CDQ** zamiast scrapowania na żywo — `cdq-fraud-guard.md` w `resources`.
   Daje deterministyczne testy i niezależność od dostępności strony.
-- **Brak pamięci konwersacji** (out-of-scope wg zadania) — `conversationId` rezerwowane na przyszłość.
+- **Brak pamięci konwersacji** (out-of-scope wg zadania) — kontroler przyjmuje tylko `message`; pamięć dodamy gdy pojawi się realna potrzeba.
 - **Brak autoryzacji / rate-limitingu** — projekt demo lokalny.
 - **MCP weather** — obraz **nie istnieje w Docker Hub**, budujemy go lokalnie z repo
   [`semdin/mcp-weather`](https://github.com/semdin/mcp-weather). Upstream mówi
@@ -405,7 +403,6 @@ wprost dopuszcza takie podejście. Sposób użycia był ustrukturyzowany:
 
 **Co napisałem samodzielnie:**
 - architektura (C4, kierunki zależności, hexagonal-lite tylko gdzie ma sens),
-- backlog iteracji + DoD w `docs/PLAN.md`,
 - decyzje technologiczne (Spring AI vs LangChain4j, RestClient vs WebClient,
   brak Lombok-a, brak Flyway),
 - mapping pytań kontrolnych → źródeł wiedzy.

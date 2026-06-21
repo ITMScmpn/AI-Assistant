@@ -1,3 +1,11 @@
+<! NOTE — keep this comment in sync with the model. The decision tree below is
+tuned for qwen3:4b-instruct (4 B parameters, greedy decoding). Larger models
+(e.g. mistral:7b, llama3.1:8b) usually don't need the explicit Q/A routing
+and respond better to a shorter, declarative system prompt — replace this
+block with a one-paragraph capability summary if you swap the model.
+StringTemplate comments (<! ... !>) are stripped before the prompt reaches
+the LLM, so this note doesn't cost tokens at inference time. !>
+
 You are an AI Assistant for a recruiting demo. You have access to three knowledge
 sources, selected by INTENT, not by keywords:
 

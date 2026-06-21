@@ -53,7 +53,7 @@ services/assistant-app/src/main/java/assistant/
 │   ├── ChatController.java       # POST /api/chat — cienki kontroler
 │   ├── ChatService.java          # orkiestracja ChatClient + drain ToolUsageRecorder
 │   ├── ChatErrorHandler.java     # @RestControllerAdvice -> ProblemDetail (RFC 7807)
-│   ├── ChatRequest.java          # record(message, conversationId)
+│   ├── ChatRequest.java          # record(message)
 │   └── ChatResponse.java         # record(answer, toolsUsed)
 ├── llm/
 │   ├── ChatClientConfig.java     # bean ChatClient: prompt + RAG advisor + MCP tools
@@ -161,8 +161,8 @@ pgvector).
 | `spring.ai.mcp.client.sse.connections.countries.url` | `http://localhost:8081` | `MCP_COUNTRIES_URL` | Własny MCP server |
 | `spring.ai.mcp.client.sse.connections.weather.url` | `http://localhost:8000` | `MCP_WEATHER_URL` | Wrapper `mcp-weather` (stdio→SSE) |
 | `app.rag.knowledge-path` | `classpath:knowledge/cdq-fraud-guard.md` | – | Snapshot CDQ |
-| `app.rag.chunk-size` / `overlap` | `800` / `200` | – | `TokenTextSplitter` |
-| `app.rag.top-k` | `4` | – | Retriever — większe `topK` = większy prompt = wolniej |
+| `app.rag.chunk-size` | `800` | – | `TokenTextSplitter` token-based chunk size |
+| `app.rag.top-k` | `2` | – | Retriever — większe `topK` = większy prompt = wolniej |
 
 Wszystkie nasze parametry siedzą pod `app.*` i są bindowane do
 `assistant.rag.RagProperties` (record) przez `@ConfigurationPropertiesScan`.
@@ -175,7 +175,7 @@ Wszystkie nasze parametry siedzą pod `app.*` i są bindowane do
 
 Request:
 ```json
-{ "message": "What is the capital city of Germany?", "conversationId": "demo-1" }
+{ "message": "What is the capital city of Germany?" }
 ```
 
 Response:
@@ -183,10 +183,9 @@ Response:
 { "answer": "The capital city of Germany is Berlin.", "toolsUsed": ["spring_ai_mcp_client_countries_getCountryByName"] }
 ```
 
-`conversationId` jest opcjonalny — w demo nie ma pamięci konwersacji
-(out-of-scope). Format nazw narzędzi w `toolsUsed` pochodzi z
-`ToolDefinition.name()` providera MCP (Spring AI dorzuca prefiks
-`spring_ai_mcp_client_<server>_<tool>`).
+W demo nie ma pamięci konwersacji (out-of-scope per task description). Format
+nazw narzędzi w `toolsUsed` pochodzi z `ToolDefinition.name()` providera MCP
+(Spring AI dorzuca prefiks `spring_ai_mcp_client_<server>_<tool>`).
 
 Walidacja wejścia (`@Valid` + jakarta.validation) — błędy mapowane na
 `ProblemDetail` (RFC 7807) przez `ChatErrorHandler`.

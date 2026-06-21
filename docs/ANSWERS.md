@@ -20,7 +20,7 @@ Format wpisu:
 ---
 
 ## Q1: What is the capital city of Germany?
-*TThe capital city of Germany is Berlin.*
+*The capital city of Germany is Berlin.*
 
 ## Q2: What is the temperature currently in Munich?
 *It is currently 25.1°C in Munich.*

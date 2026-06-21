@@ -3,7 +3,7 @@
 > Ten plik jest **jedynym źródłem prawdy** dla GitHub Copilot, Claude Code i innych
 > asystentów AI pracujących nad repo. Przeczytaj go w całości przed wprowadzaniem
 > jakichkolwiek zmian. Operacyjne instrukcje uruchomienia są w
-> [`README.md`](../docs/README.md), backlog iteracji — w [`docs/PLAN.md`](../docs/PLAN.md).
+> [`README.md`](../docs/README.md).
 >
 > **Konwencja dokumentacji**: root `README.md` to landing page (overview,
 > architektura, quick start, pytania kontrolne, świadome uproszczenia, jak
@@ -33,7 +33,7 @@
 - spring-boot-starter-actuator — zarządzane przez BOM Springa
 - spring-ai-starter-model-ollama — z BOM 2.0.0
 - spring-ai-starter-vector-store-pgvector — z BOM 2.0.0
-- spring-ai-advisors-vector-store — z BOM 2.0.0 (`QuestionAnswerAdvisor`)
+- spring-ai-rag — z BOM 2.0.0 (`RetrievalAugmentationAdvisor` + `VectorStoreDocumentRetriever`; w 2.0.0 GA *zastąpił* legacy `QuestionAnswerAdvisor`; artefakt `spring-ai-advisors-vector-store` NIE istnieje w 2.0.0)
 - spring-ai-starter-mcp-client — z BOM 2.0.0 (klient SSE)
 - spring-ai-starter-mcp-server-webmvc — z BOM 2.0.0 (serwer SSE)
 - spring-boot-starter-test — zarządzane przez BOM Springa (JUnit 5, AssertJ, Mockito)
@@ -89,6 +89,7 @@ ai-assistant
     |       |   |       chat\ChatResponse.java      -- record(answer, toolsUsed)
     |       |   |       llm\ChatClientConfig.java   -- bean ChatClient: system prompt + RetrievalAugmentationAdvisor + MCP tool callbacks
     |       |   |       llm\ToolUsageRecorder.java  -- thread-local recorder + Recording (decorator nad ToolCallback)
+    |       |   |       llm\McpKeepAlive.java       -- @Scheduled ping(); keep-alive dla SSE (no auto-recovery)
     |       |   |       rag\CdqIngestionRunner.java -- ApplicationRunner; idempotentny ingest CDQ (TokenTextSplitter.builder())
     |       |   |       rag\RagProperties.java      -- @ConfigurationProperties(prefix="app.rag") record
     |       |   \---resources
@@ -99,8 +100,10 @@ ai-assistant
     |       \---test
     |           \---java\assistant
     |                   chat\ChatControllerTest.java -- standalone MockMvc + plain Mockito (Spring Boot 4 wyciął @WebMvcTest)
+    |                   chat\ChatServiceTest.java    -- hand-stubbed ChatClient fluent chain; happy/drain/exception ścieżki
     |                   chat\ChatE2eIT.java          -- E2E z prawdziwym Ollama, RestClient (TestRestTemplate już nie istnieje), profil e2e
-    |                   rag\CdqIngestionIT.java      -- @SpringBootTest + Testcontainers pgvector:pg17 + fake EmbeddingModel/ChatModel
+    |                   llm\ToolUsageRecorderTest.java -- ThreadLocal + decorator wrap/drain/exception kontrakt
+    |                   rag\CdqIngestionIT.java      -- @SpringBootTest + Testcontainers pgvector:pg17 + fake EmbeddingModel/ChatModel; happy + idempotency
     |
     \---mcp-countries-server                   -- Spring Boot + Spring AI MCP Server (port 8081, SSE)
         |   build.gradle.kts                    -- plugins: org.springframework.boot 4.0.7, dependency-management 1.1.6
@@ -112,10 +115,11 @@ ai-assistant
         |   +---java\countries
         |   |       CountriesMcpServerApplication.java -- @SpringBootApplication + ToolCallbackProvider bean + RestClient bean
         |   |       RestCountriesProperties.java     -- @ConfigurationProperties("app.restcountries")
-        |   |       tools\CountriesTools.java   -- @Tool getCountryByName, searchCountries
+        |   |       tools\CountriesTools.java   -- @Tool getCountryByName, getCountryByCapital
         |   |       tools\CountryNotFoundException.java -- domenowy wyjątek (mapowany z 404)
-        |   |       client\RestCountriesClient.java   -- @Component, RestClient → restcountries.com
-        |   |       client\dto\CountryDto.java  -- okrojony DTO (name, capital, region, languages, currencies, population — Long, nie long, dla Jackson 3)
+        |   |       client\RestCountriesClient.java   -- @Component, RestClient → api.restcountries.com/countries/v5
+        |   |       client\dto\CountryDto.java  -- okrojony DTO (Long, nie long, dla Jackson 3)
+        |   |       client\dto\ApiResponse.java -- envelope {data:{objects:[...]}} v5
         |   \---resources
         |           application.yml             -- port 8081, restcountries base-url
         \---test
@@ -222,7 +226,7 @@ Wybór: **lekka warstwowość zorientowana na pakiety funkcyjne** (feature packa
 #### Spring AI 2.0.0
 
 - **`ChatClient.Builder`** wstrzykiwany przez auto-config; budujemy nasz `ChatClient` jako bean z `defaultSystem(...)` i `defaultAdvisors(...)`.
-- **RAG**: `QuestionAnswerAdvisor.builder(vectorStore).searchRequest(SearchRequest.builder().topK(k).build()).build()`.
+- **RAG**: `RetrievalAugmentationAdvisor.builder().documentRetriever(VectorStoreDocumentRetriever.builder().vectorStore(vs).topK(k).build()).queryAugmenter(ContextualQueryAugmenter.builder().allowEmptyContext(true).build()).build()`. **Nie** używaj legacy `QuestionAnswerAdvisor` — został zastąpiony w 2.0.0 GA i nie żyje w `spring-ai-advisors-vector-store` (artefakt nieistniejący). `allowEmptyContext(true)` jest **krytyczny**: bez niego pusty retrieval (= każde pytanie poza CDQ) hijackuje odpowiedź na "context does not contain information about X".
 - **MCP klient**: rejestracja połączeń SSE w `application.yml` pod `spring.ai.mcp.client.sse.connections.<name>`. Tool-callbacki podpinaj przez `SyncMcpToolCallbackProvider` przekazany do `ChatClient.builder().defaultToolCallbacks(...)`.
 - **MCP server**: narzędzia jako metody `@Tool` w bean'ie `@Service` zarejestrowanym w `MethodToolCallbackProvider` (lub równoważnym dostarczonym przez starter). Opisy `@Tool(description = "...")` są **kluczowe** — to po nich LLM wybiera narzędzie.
 - **Embeddings model** musi mieć wymiar zgodny z `spring.ai.vectorstore.pgvector.dimensions` (768 dla `nomic-embed-text`). Niezgodność = błąd zapisu.
@@ -269,12 +273,13 @@ Wybór: **lekka warstwowość zorientowana na pakiety funkcyjne** (feature packa
   - testów `mcp-countries-server` (stub `restcountries.com`),
   - opcjonalnie stubowania MCP weather w E2E.
 - **Konwencja nazw**:
-  - `*Test.java` — testy jednostkowe (Surefire, faza `test`).
-  - `*IT.java` — integracyjne (Failsafe, profil `it`, faza `verify`).
-- **Profile Maven**:
-  - `mvn test` — tylko jednostkowe.
-  - `mvn verify -Pit` — jednostkowe + integracyjne (Testcontainers + WireMock).
-  - `mvn verify -Pe2e` — opt-in z prawdziwym Ollama (`@EnabledIfEnvironmentVariable(named="E2E_OLLAMA", matches="true")`).
+  - `*Test.java` — testy jednostkowe (task `test`, faza `check` przez subprojekt).
+  - `*IT.java` — integracyjne (task `integrationTest`, dołączony do `check`).
+  - `*E2eIT.java` — E2E (task `e2eTest`, opt-in przez env `E2E_OLLAMA=true`).
+- **Gradle tasks**:
+  - `./gradlew test` — tylko jednostkowe (szybkie, bez Dockera).
+  - `./gradlew check` — `test` + `integrationTest` (Testcontainers + WireMock — wymaga Dockera).
+  - `./gradlew :assistant-app:e2eTest` — opt-in z prawdziwym Ollama (`@EnabledIfEnvironmentVariable(named="E2E_OLLAMA", matches="true")` — env ustawia task).
 - **Pokrycie**: nie ścigamy się z metryką; każda nietrywialna klasa serwisu / mapera ma test. Ingest CDQ ma test integracyjny weryfikujący, że pyt. „CDQ Fraud Guard?” trafia w retriever.
 - **Bez sleepów** w testach — `Awaitility` jeśli czekamy na zdarzenie.
 - **Dane testowe** — stałe w `*TestData` lub `@TempDir` dla plików.

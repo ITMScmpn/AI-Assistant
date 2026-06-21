@@ -20,39 +20,27 @@ dependencyManagement {
 }
 
 dependencies {
-    // Web
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 
-    // Spring AI: Ollama (chat + embeddings)
     implementation("org.springframework.ai:spring-ai-starter-model-ollama")
-
-    // Spring AI: pgvector store
     implementation("org.springframework.ai:spring-ai-starter-vector-store-pgvector")
-
-    // Spring AI: RAG advisor (RetrievalAugmentationAdvisor + VectorStoreDocumentRetriever).
-    // NOTE: in Spring AI 2.0.0 the legacy QuestionAnswerAdvisor was superseded by
-    // RetrievalAugmentationAdvisor, which lives in `spring-ai-rag` (NOT in a separate
-    // `spring-ai-advisors-vector-store` artifact — that one does not exist in 2.0.0).
+    // RetrievalAugmentationAdvisor lives here in Spring AI 2.0.0
+    // (replaces the legacy QuestionAnswerAdvisor; no spring-ai-advisors-vector-store artifact in 2.0.0).
     implementation("org.springframework.ai:spring-ai-rag")
-
-    // Spring AI: MCP client (SSE)
     implementation("org.springframework.ai:spring-ai-starter-mcp-client")
 
-    // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:postgresql")
     testImplementation("org.wiremock:wiremock-standalone:$wiremockVersion")
 }
 
-// --- Test task split: unit (fast) vs integration (Testcontainers/WireMock) vs e2e (real Ollama) ---
-//
-// All tests live under src/test/java. Naming convention:
-//   *Test.java   — unit tests, run by `gradle test`
-//   *IT.java     — integration tests, run by `gradle integrationTest` (uses Docker)
-//   *E2eIT.java  — end-to-end smoke tests, run by `gradle e2eTest` (requires E2E_OLLAMA=true)
+// Test task split — naming convention:
+//   *Test.java   → `gradle test`            (unit)
+//   *IT.java     → `gradle integrationTest` (Docker required)
+//   *E2eIT.java  → `gradle e2eTest`         (requires E2E_OLLAMA=true)
 
 tasks.named<Test>("test") {
     exclude("**/*IT.class")
@@ -80,13 +68,8 @@ val e2eTest = tasks.register<Test>("e2eTest") {
     shouldRunAfter("test")
 }
 
-// `gradle check` covers unit + integration (Docker required); e2e remains opt-in.
 tasks.named("check") { dependsOn(integrationTest) }
 
 tasks.withType<BootRun>().configureEach {
-    // Helpful for IntelliJ's "Run with arguments" UX.
     systemProperty("spring.profiles.active", System.getProperty("spring.profiles.active") ?: "")
 }
-
-
-

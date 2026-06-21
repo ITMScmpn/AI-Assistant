@@ -1,8 +1,6 @@
-// Root build — shared configuration applied to all subprojects via convention.
-//
-// We do NOT apply the Spring Boot plugin here; only subprojects with a runnable
-// application apply it. The dependency-management plugin is also subproject-scoped.
-
+// Root build — shared configuration for subprojects.
+// `plugins { java }` is required at root so Kotlin DSL can generate the typed
+// accessor for the `java { ... }` block used inside `subprojects`.
 plugins {
     java
 }
@@ -28,12 +26,9 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
-        // Surefire/Failsafe convention preserved: *Test = unit, *IT = integration.
-        // Opt in via -PintegrationTests=true (or check.dependsOn(integrationTest) in modules).
         testLogging {
             events("passed", "skipped", "failed")
             showStandardStreams = false
         }
     }
 }
-

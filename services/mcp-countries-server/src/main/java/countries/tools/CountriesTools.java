@@ -16,19 +16,12 @@ import java.util.Objects;
 /**
  * MCP-exposed tools backed by {@link RestCountriesClient}.
  * <p>
- * Tool descriptions are <strong>contractual</strong> — the LLM picks tools by their natural-language
- * description, so wording here directly affects orchestration quality. Keep them concise but specific.
+ * Tool descriptions are <strong>contractual</strong> — the LLM picks tools by their
+ * natural-language description, so wording directly affects orchestration quality.
  * <p>
- * Two complementary lookups are exposed:
- * <ul>
- *   <li>{@link #getCountryByName} — exact name match (Germany, Japan, United Kingdom).</li>
- *   <li>{@link #getCountryByCapital} — exact capital-city match (Berlin, Tokyo, London). Enables
- *       city-first questions like <em>"What do you know about Berlin?"</em> without forcing the
- *       LLM to first map city → country from its parametric memory.</li>
- * </ul>
- * v5 has no native substring search (endpoints are exact-match {@code /<field>/<value>}), so
- * a fuzzy "search" tool would require fetching all ~250 countries and filtering client-side —
- * out of scope for the demo.
+ * v5 has no native substring search (endpoints are exact-match {@code /<field>/<value>}),
+ * so a fuzzy "search" tool would require fetching all ~250 countries and filtering
+ * client-side — out of scope for the demo.
  */
 @Service
 public class CountriesTools {
@@ -89,14 +82,8 @@ public class CountriesTools {
     }
 
     /**
-     * MCP-friendly projection of {@link CountryDto} — flattened structure that
-     * serializes cleanly into the tool result schema.
-     * <p>
-     * {@code languages} and {@code currencies} are intentionally projected to
-     * <em>ordered</em> maps (ISO code → display name) instead of lists of records.
-     * Reason: keeps the LLM-facing JSON small (one key/value per entry instead of
-     * nested objects) and preserves a stable iteration order, which matters when
-     * the model echoes the values back verbatim.
+     * MCP-friendly projection of {@link CountryDto}. Languages and currencies are
+     * flattened to ordered ISO-code → name maps (smaller LLM-facing JSON, stable order).
      */
     public record CountrySummary(
             String name,
@@ -109,9 +96,13 @@ public class CountriesTools {
             Long population
     ) {
         static CountrySummary from(CountryDto c) {
+            Objects.requireNonNull(c, "country");
+            CountryDto.Names names = c.names();
+            String common = names == null ? null : names.common();
+            String official = names == null ? null : names.official();
             return new CountrySummary(
-                    c.names() == null ? null : c.names().common(),
-                    c.names() == null ? null : c.names().official(),
+                    common,
+                    official,
                     primaryCapital(c.capitals()),
                     c.region(),
                     c.subregion(),
@@ -121,12 +112,7 @@ public class CountriesTools {
             );
         }
 
-        /**
-         * Pick the country's <em>primary</em> capital — flagged by
-         * {@code capitals[*].attributes.primary == true} in v5. Falls back to the
-         * first entry if no flag is set (defensive — v5 always sets one today,
-         * but the schema doesn't require it).
-         */
+        /** Pick the capital flagged {@code attributes.primary == true}; fall back to the first entry. */
         private static String primaryCapital(List<CountryDto.Capital> capitals) {
             if (capitals == null || capitals.isEmpty()) return null;
             for (CountryDto.Capital cap : capitals) {
@@ -143,8 +129,6 @@ public class CountriesTools {
             Map<String, String> out = new LinkedHashMap<>();
             for (CountryDto.Language l : langs) {
                 if (l == null || l.name() == null) continue;
-                // Prefer ISO 639-1 as key; fall back to language name itself when the
-                // upstream omits the code (rare, e.g. constructed/regional dialects).
                 String key = l.iso639_1() != null && !l.iso639_1().isBlank() ? l.iso639_1() : l.name();
                 out.putIfAbsent(key, l.name());
             }
@@ -162,4 +146,3 @@ public class CountriesTools {
         }
     }
 }
-

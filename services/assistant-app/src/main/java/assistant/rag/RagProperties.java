@@ -4,10 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.core.io.Resource;
 
 /**
- * Type-safe binding of {@code app.rag.*} properties from {@code application.yml}.
- * <p>
- * Lives in {@code assistant.rag} (the only feature that consumes it) instead of a separate
- * {@code config} package — keeps the package-by-feature convention intact.
+ * Type-safe binding of {@code app.rag.*} properties.
  *
  * @param knowledgePath classpath (or filesystem) location of the CDQ snapshot
  * @param chunkSize     token-based chunk size for {@code TokenTextSplitter}
@@ -20,4 +17,3 @@ public record RagProperties(
         int topK
 ) {
 }
-

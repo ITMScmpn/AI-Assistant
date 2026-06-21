@@ -17,12 +17,11 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.springframework.web.client.RestClientResponseException;
+
 /**
- * Verifies the MCP-facing tool layer end-to-end against a stubbed restcountries.com.
- * <p>
- * Boots the full Spring context (so {@code @Tool}-annotated methods, REST client, and
- * configuration properties are wired exactly as in production) but redirects HTTP traffic
- * to an in-process WireMock server.
+ * End-to-end test of the MCP @Tool layer against a stubbed restcountries.com
+ * (WireMock). Boots the full Spring context so wiring matches production.
  */
 @SpringBootTest
 class CountriesToolsIT {
@@ -208,5 +207,38 @@ class CountriesToolsIT {
         assertThatThrownBy(() -> tools.getCountryByCapital("Atlantis"))
                 .isInstanceOf(CountryNotFoundException.class)
                 .hasMessageContaining("Atlantis");
+    }
+
+    @Test
+    void getCountryByName_propagatesRestClientResponseExceptionOn401() {
+        // Expired / missing API key — must NOT be silently mapped to CountryNotFoundException;
+        // operator needs to see an auth failure surfaced as an upstream error.
+        wm.stubFor(get(urlPathEqualTo("/names.common/Germany"))
+                .willReturn(aResponse()
+                        .withStatus(401)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {"errors":[{"message":"Invalid API key"}]}
+                                """)));
+
+        assertThatThrownBy(() -> tools.getCountryByName("Germany"))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value())
+                        .isEqualTo(401));
+    }
+
+    @Test
+    void getCountryByName_propagatesRestClientResponseExceptionOn429() {
+        // Rate-limit hit — same handling as 401: bubble up so the caller sees the
+        // real cause instead of "country not found".
+        wm.stubFor(get(urlPathEqualTo("/names.common/Germany"))
+                .willReturn(aResponse()
+                        .withStatus(429)
+                        .withHeader("Retry-After", "60")));
+
+        assertThatThrownBy(() -> tools.getCountryByName("Germany"))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value())
+                        .isEqualTo(429));
     }
 }

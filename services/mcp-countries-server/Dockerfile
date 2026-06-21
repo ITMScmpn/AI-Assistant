@@ -1,13 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# Multi-stage build for mcp-countries-server.
-#
-# Build context = repo root (see docker-compose.yml). Gradle resolves the whole
-# multi-project model, so we need root + both modules' build scripts.
-#
-# We deliberately use the **Gradle wrapper** (./gradlew) instead of a `gradle:*`
-# base image. The wrapper version is pinned in gradle/wrapper/gradle-wrapper.properties
-# (single source of truth) — this prevents the image from drifting against
-# Spring Boot 4.x's Gradle floor (8.14+ / 9.x).
+# Multi-stage build for mcp-countries-server. Build context = repo root (Gradle needs
+# the whole multi-project model). Uses the pinned Gradle wrapper from gradle/wrapper/.
 
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /workspace

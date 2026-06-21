@@ -2,11 +2,15 @@ package assistant.chat;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.tool.execution.ToolExecutionException;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -16,12 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Slice-style unit test for {@link ChatController}.
- * <p>
- * Spring Boot 4.0 reorganized test infrastructure — {@code @WebMvcTest} was removed
- * from {@code spring-boot-test-autoconfigure}, so we wire MockMvc by hand via
- * {@link MockMvcBuilders#standaloneSetup}. This keeps the test framework-light and
- * independent of any Spring auto-configuration.
+ * Slice-style test for {@link ChatController} + {@link ChatErrorHandler}.
+ * Spring Boot 4 removed {@code @WebMvcTest}, so we wire MockMvc by hand.
  */
 class ChatControllerTest {
 
@@ -69,5 +69,61 @@ class ChatControllerTest {
                         .contentType(APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mapsGenericRuntimeExceptionTo500ProblemDetail() throws Exception {
+        given(chatService.answer(anyString())).willThrow(new RuntimeException("LLM down"));
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"message":"hi"}
+                                """))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.title").value("Assistant error"));
+    }
+
+    @Test
+    void mapsIllegalArgumentTo400ProblemDetail() throws Exception {
+        given(chatService.answer(anyString())).willThrow(new IllegalArgumentException("bad arg"));
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"message":"hi"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid chat request"));
+    }
+
+    @Test
+    void mapsUpstreamHttpErrorTo502ProblemDetail() throws Exception {
+        given(chatService.answer(anyString())).willThrow(
+                new RestClientResponseException("upstream 503", 503, "Service Unavailable", null, null, null));
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"message":"hi"}
+                                """))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.title").value("Upstream service error"));
+    }
+
+    @Test
+    void mapsToolExecutionExceptionTo502ProblemDetail() throws Exception {
+        ToolDefinition def = mock(ToolDefinition.class);
+        given(def.name()).willReturn("weather_get_current");
+        given(chatService.answer(anyString())).willThrow(
+                new ToolExecutionException(def, new RuntimeException("MCP transport broken")));
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"message":"hi"}
+                                """))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.title").value("Tool invocation error"));
     }
 }

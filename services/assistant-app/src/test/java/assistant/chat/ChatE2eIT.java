@@ -11,23 +11,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Opt-in end-to-end smoke test against a running Ollama instance.
- * <p>
- * Activated by environment variable {@code E2E_OLLAMA=true} (set automatically by the
- * {@code e2eTest} Gradle task) — without it the test is skipped, which keeps regular
- * {@code gradle test} runs hermetic.
- * <p>
- * Prerequisites when running:
- * <ul>
- *   <li>{@code ollama serve} reachable at {@code OLLAMA_BASE_URL} (default {@code http://localhost:11434}),</li>
- *   <li>models {@code qwen3:4b} and {@code nomic-embed-text} pulled,</li>
- *   <li>pgvector reachable on {@code localhost:5432} (start it with {@code docker compose up -d pgvector}).</li>
- * </ul>
- * MCP servers are NOT required — they may simply yield no callbacks. The test only
- * asserts the baseline pipeline (HTTP → ChatService → ChatClient → Ollama → JSON).
- * <p>
- * Spring Boot 4 removed {@code TestRestTemplate}; we use the Spring Framework
- * {@link RestClient} directly — same idiom we use in production code.
+ * Opt-in E2E smoke test against a running Ollama. Activated by env {@code E2E_OLLAMA=true}
+ * (set by the {@code e2eTest} Gradle task). Requires Ollama with {@code qwen3:4b} and
+ * {@code nomic-embed-text}, plus pgvector on {@code localhost:5432}. MCP servers optional.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "E2E_OLLAMA", matches = "true")

@@ -15,11 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Idempotent ingestion of the CDQ Fraud Guard snapshot into the pgvector store.
- * <p>
- * Runs once at application startup. Skips re-ingest if any chunk tagged with the
- * configured {@code source} metadata is already present — keeps restart cheap and
- * avoids duplicating embeddings on every boot.
+ * Idempotent ingest of the CDQ Fraud Guard snapshot into pgvector at startup.
+ * Skips re-ingest when chunks tagged with the configured {@code source} already exist.
  */
 @Component
 class CdqIngestionRunner implements ApplicationRunner {
@@ -47,9 +44,6 @@ class CdqIngestionRunner implements ApplicationRunner {
         String text = props.knowledgePath().getContentAsString(StandardCharsets.UTF_8);
         Document raw = new Document(text, Map.of("source", SOURCE));
 
-        // Token-based splitting keeps chunks consistent with the model's context window.
-        // Builder API (Spring AI 2.0.0+) — non-deprecated successor to the multi-arg ctor.
-        // chunkSize comes from app.rag.chunk-size (800 default for short-form Markdown).
         TokenTextSplitter splitter = TokenTextSplitter.builder()
                 .withChunkSize(props.chunkSize())
                 .withMinChunkSizeChars(350)

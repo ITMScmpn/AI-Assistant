@@ -25,9 +25,13 @@ Thumbs.db
 *.log
 logs/
 
-# Env
+# Env — never commit local secrets. Whitelist .env.example explicitly.
 .env
-.env.local
+.env.*
+*.env
+*.env.bak
+*.env~
+!.env.example
 
 
 
